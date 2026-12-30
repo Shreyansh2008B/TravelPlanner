@@ -60,26 +60,50 @@ const weatherLabel = (code) => {
 };
 
 const searchLocationsFuzzy = async (text) => {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-    text.trim(),
-  )}&limit=8&lang=en`;
+  const q = text.trim();
+  if (!q) return [];
 
-  const res = await fetch(url);
-  const data = await res.json();
+  try {
+    const res = await fetch(
+      `/api/places?q=${encodeURIComponent(q)}&limit=8&lang=en`,
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.features)) {
+        return data.features.map((f) => {
+          const p = f.properties || {};
+          const [lon, lat] = f.geometry.coordinates;
+          return {
+            id: `${p.osm_type || "n"}-${p.osm_id || `${lat}-${lon}`}`,
+            name: p.name || p.city || p.state || "Unknown",
+            admin1: p.state || p.county || "",
+            country: p.country || "",
+            latitude: lat,
+            longitude: lon,
+            timezone: p.timezone || "",
+          };
+        });
+      }
+    }
+  } catch {
+    // Fall back to Open-Meteo Geocoding API (CORS-enabled)
+  }
 
-  return (data.features || []).map((f) => {
-    const p = f.properties || {};
-    const [lon, lat] = f.geometry.coordinates;
-    return {
-      id: `${p.osm_type || "n"}-${p.osm_id || `${lat}-${lon}`}`,
-      name: p.name || p.city || p.state || "Unknown",
-      admin1: p.state || p.county || "",
-      country: p.country || "",
-      latitude: lat,
-      longitude: lon,
-      timezone: "",
-    };
-  });
+  const fallbackRes = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en&format=json`,
+  );
+  if (!fallbackRes.ok) return [];
+  const fallbackData = await fallbackRes.json();
+
+  return (fallbackData.results || []).map((r) => ({
+    id: `om-${r.id}`,
+    name: r.name || "Unknown",
+    admin1: r.admin1 || "",
+    country: r.country || "",
+    latitude: r.latitude,
+    longitude: r.longitude,
+    timezone: r.timezone || "",
+  }));
 };
 
 export const TripPlannerCard = ({

@@ -19,26 +19,50 @@ const QUICK_PLACES = [
   "Tokyo",
 ];
 
-// Fuzzy autocomplete using Photon
+// Fuzzy autocomplete via same-origin proxy (/api/places) with CORS-safe Open-Meteo fallback
 const searchLocationsFuzzy = async (text) => {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-    text.trim(),
-  )}&limit=6&lang=en`;
-  const res = await fetch(url);
-  const data = await res.json();
+  const q = text.trim();
+  if (!q) return [];
 
-  return (data.features || []).map((f) => {
-    const p = f.properties || {};
-    const [lon, lat] = f.geometry.coordinates;
-    return {
-      id: `${p.osm_type || "n"}-${p.osm_id || `${lat}-${lon}`}`,
-      name: p.name || p.city || p.state || "Unknown",
-      admin1: p.state || p.county || "",
-      country: p.country || "",
-      latitude: lat,
-      longitude: lon,
-    };
-  });
+  try {
+    const res = await fetch(
+      `/api/places?q=${encodeURIComponent(q)}&limit=6&lang=en`,
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.features)) {
+        return data.features.map((f) => {
+          const p = f.properties || {};
+          const [lon, lat] = f.geometry.coordinates;
+          return {
+            id: `${p.osm_type || "n"}-${p.osm_id || `${lat}-${lon}`}`,
+            name: p.name || p.city || p.state || "Unknown",
+            admin1: p.state || p.county || "",
+            country: p.country || "",
+            latitude: lat,
+            longitude: lon,
+          };
+        });
+      }
+    }
+  } catch {
+    // Fall back to Open-Meteo Geocoding API (CORS-enabled)
+  }
+
+  const fallbackRes = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`,
+  );
+  if (!fallbackRes.ok) return [];
+  const fallbackData = await fallbackRes.json();
+
+  return (fallbackData.results || []).map((r) => ({
+    id: `om-${r.id}`,
+    name: r.name || "Unknown",
+    admin1: r.admin1 || "",
+    country: r.country || "",
+    latitude: r.latitude,
+    longitude: r.longitude,
+  }));
 };
 
 // Fetch place images from Wikimedia Commons (no API key needed)
