@@ -1,0 +1,149 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --neon-pink: #FF66A3;
+  --mint-green: #4ADE80;
+  --electric-cyan: #1AC2FF;
+  --sunny-yellow: #FDE047;
+  --forest-green: #1B3A24;
+  --white: #FFFFFF;
+  --black: #000000;
+  --gray-100: #EAEAEA;
+  --gray-200: #F0F0F0;
+}
+
+body {
+  background: #EAEAEA;
+  font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+  color: #000000;
+  margin: 0;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #000000;
+}
+/* Nature Hero Animations */
+@keyframes waterfall-flow {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 0 180px;
+  }
+}
+
+@keyframes mist-pulse {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-6px) scale(1.12);
+    opacity: 0.75;
+  }
+}
+
+@keyframes tree-sway {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes cloud-drift {
+  0% {
+    transform: translateX(-20px);
+  }
+  50% {
+    transform: translateX(30px);
+  }
+  100% {
+    transform: translateX(-20px);
+  }
+}
+
+@keyframes float-particle {
+  0%, 100% {
+    transform: translate(0, 0);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate(12px, -24px);
+    opacity: 0.85;
+  }
+}
+
+.animate-waterfall {
+  animation: waterfall-flow 1.4s linear infinite;
+}
+
+.animate-waterfall-slow {
+  animation: waterfall-flow 2.3s linear infinite;
+}
+
+.animate-mist {
+  animation: mist-pulse 3.5s ease-in-out infinite;
+}
+
+.animate-sway {
+  transform-origin: bottom center;
+  animation: tree-sway 5s ease-in-out infinite;
+}
+
+.animate-sway-slow {
+  transform-origin: bottom center;
+  animation: tree-sway 7s ease-in-out infinite;
+}
+
+.animate-cloud {
+  animation: cloud-drift 18s ease-in-out infinite;
+}
+
+.animate-particle {
+  animation: float-particle 6s ease-in-out infinite;
+}
+/* Scroll-triggered falling reveal */
+.scroll-fall {
+  opacity: 0;
+  transform: translateY(-60px) rotate(-2deg);
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.scroll-fall.is-visible {
+  opacity: 1;
+  transform: translateY(0) rotate(0deg);
+}
+
+/* Continuous gentle falling leaf animation */
+@keyframes leaf-fall-drift {
+  0% {
+    transform: translateY(-10vh) translateX(0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(110vh) translateX(-70px) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.animate-leaf-drift {
+  animation: leaf-fall-drift 9s linear infinite;
+}
