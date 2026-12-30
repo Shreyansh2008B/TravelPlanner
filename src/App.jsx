@@ -48,6 +48,17 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [user, setUser] = useState(null);
+  const [isGuest, setIsGuest] = useState(
+    () => localStorage.getItem("isGuest") === "true"
+  );
+  const [guestName, setGuestName] = useState(() => {
+    try {
+      const saved = localStorage.getItem("guestName");
+      return saved ? JSON.parse(saved).name : "Guest";
+    } catch {
+      return "Guest";
+    }
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [savedTrips, setSavedTrips] = useState([]);
@@ -57,12 +68,20 @@ export default function App() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
+      if (session?.user) {
+        setIsGuest(false);
+        localStorage.removeItem("isGuest");
+      }
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
+      if (session?.user) {
+        setIsGuest(false);
+        localStorage.removeItem("isGuest");
+      }
     });
 
     return () => subscription.unsubscribe();
@@ -138,7 +157,14 @@ export default function App() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
+    setIsGuest(false);
+    localStorage.removeItem("isGuest");
     setActiveTripId(null);
+  };
+
+  const handleGuestSignIn = (name) => {
+    setIsGuest(true);
+    setGuestName(name || "Guest");
   };
 
   const activeTrip = savedTrips.find((t) => t.id === activeTripId) || null;
@@ -149,12 +175,15 @@ export default function App() {
         <HomePage
           onNavigate={setActiveView}
           user={user}
+          isGuest={isGuest}
+          guestName={guestName}
           onOpenAuth={() => setAuthModalOpen(true)}
           onSignOut={handleSignOut}
         />
         <AuthModal
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
+          onGuestSignIn={handleGuestSignIn}
         />
       </>
     );
@@ -166,6 +195,8 @@ export default function App() {
         <Header
           theme={theme}
           user={user}
+          isGuest={isGuest}
+          guestName={guestName}
           onOpenAuth={() => setAuthModalOpen(true)}
           onSignOut={handleSignOut}
           onHomeClick={() => setActiveView("home")}
@@ -238,6 +269,7 @@ export default function App() {
         <AuthModal
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
+          onGuestSignIn={handleGuestSignIn}
         />
       </div>
     </div>

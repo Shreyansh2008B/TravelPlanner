@@ -1,14 +1,24 @@
 import React, { useState } from "react";
-import { X, Loader2, LogIn, UserPlus, AlertCircle, KeyRound } from "lucide-react";
+import { X, Loader2, LogIn, UserPlus, AlertCircle, KeyRound, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-export const AuthModal = ({ isOpen, onClose }) => {
-  const [mode, setMode] = useState("signin"); // "signin" | "signup" | "forgot"
+export const AuthModal = ({ isOpen, onClose, onGuestSignIn }) => {
+  const [mode, setMode] = useState("signin"); // "signin" | "signup" | "forgot" | "guest"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [notice, setNotice] = useState("");
+
+  // Load guest name from localStorage on mount
+  const [guestName, setGuestName] = useState(() => {
+    try {
+      const saved = localStorage.getItem("guestName");
+      return saved ? JSON.parse(saved).name : "Guest";
+    } catch {
+      return "Guest";
+    }
+  });
 
   if (!isOpen) return null;
 
@@ -25,6 +35,7 @@ export const AuthModal = ({ isOpen, onClose }) => {
           password,
         });
         if (error) throw error;
+        localStorage.removeItem("isGuest");
         onClose();
       } else if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
@@ -36,11 +47,22 @@ export const AuthModal = ({ isOpen, onClose }) => {
           "Account created! Check your email to confirm (or sign in if email confirmation is disabled)."
         );
       } else if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: `${window.location.origin}`,
-        });
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          {
+            redirectTo: `${window.location.origin}`,
+          }
+        );
         if (error) throw error;
         setNotice("Password reset email sent! Please check your inbox.");
+      } else if (mode === "guest") {
+        const name = guestName.trim() || "Guest";
+        localStorage.setItem("guestName", JSON.stringify({ name }));
+        localStorage.setItem("isGuest", "true");
+        if (onGuestSignIn) {
+          onGuestSignIn(name);
+        }
+        onClose();
       }
     } catch (err) {
       setErrorMsg(err.message || "Authentication failed. Please try again.");
@@ -71,11 +93,15 @@ export const AuthModal = ({ isOpen, onClose }) => {
             ? "Sign in to Pinboard"
             : mode === "signup"
             ? "Create your account"
-            : "Reset your password"}
+            : mode === "forgot"
+            ? "Reset your password"
+            : "Sign in as Guest"}
         </h2>
         <p className="mt-1 text-sm text-[#5D7360] dark:text-zinc-400">
           {mode === "forgot"
             ? "Enter your email address and we'll send you a password reset link."
+            : mode === "guest"
+            ? "Continue as guest - your data will be stored locally on this device."
             : "Sync your saved trips, budgets, and itineraries across devices."}
         </p>
 
@@ -93,21 +119,23 @@ export const AuthModal = ({ isOpen, onClose }) => {
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300">
-              Email
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full rounded-xl border border-[#D4DEC9] bg-white px-4 py-2.5 text-sm text-[#14291A] placeholder-gray-400 outline-none transition focus:border-[#4A7C59] focus:bg-white focus:ring-2 focus:ring-[#4A7C59]/20 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 dark:focus:border-[#A8DF8E] dark:focus:bg-zinc-900 dark:focus:ring-[#A8DF8E]/20"
-            />
-          </div>
+          {mode !== "guest" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-xl border border-[#D4DEC9] bg-white px-4 py-2.5 text-sm text-[#14291A] placeholder-gray-400 outline-none transition focus:border-[#4A7C59] focus:bg-white focus:ring-2 focus:ring-[#4A7C59]/20 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 dark:focus:border-[#A8DF8E] dark:focus:bg-zinc-900 dark:focus:ring-[#A8DF8E]/20"
+              />
+            </div>
+          )}
 
-          {mode !== "forgot" && (
+          {mode !== "forgot" && mode !== "guest" && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300">
                 Password
@@ -119,6 +147,20 @@ export const AuthModal = ({ isOpen, onClose }) => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 6 characters"
+                className="w-full rounded-xl border border-[#D4DEC9] bg-white px-4 py-2.5 text-sm text-[#14291A] placeholder-gray-400 outline-none transition focus:border-[#4A7C59] focus:bg-white focus:ring-2 focus:ring-[#4A7C59]/20 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 dark:focus:border-[#A8DF8E] dark:focus:bg-zinc-900 dark:focus:ring-[#A8DF8E]/20"
+              />
+            </div>
+          )}
+
+          {mode === "guest" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300">
+                Guest Name
+              </label>
+              <input
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="Enter your name"
                 className="w-full rounded-xl border border-[#D4DEC9] bg-white px-4 py-2.5 text-sm text-[#14291A] placeholder-gray-400 outline-none transition focus:border-[#4A7C59] focus:bg-white focus:ring-2 focus:ring-[#4A7C59]/20 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 dark:focus:border-[#A8DF8E] dark:focus:bg-zinc-900 dark:focus:ring-[#A8DF8E]/20"
               />
             </div>
@@ -139,9 +181,13 @@ export const AuthModal = ({ isOpen, onClose }) => {
               <>
                 <UserPlus className="h-4 w-4" /> Sign Up
               </>
-            ) : (
+            ) : mode === "forgot" ? (
               <>
                 <KeyRound className="h-4 w-4" /> Send Reset Link
+              </>
+            ) : (
+              <>
+                <User className="h-4 w-4" /> Continue as Guest
               </>
             )}
           </button>
@@ -175,6 +221,17 @@ export const AuthModal = ({ isOpen, onClose }) => {
               >
                 Forgot Password?
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("guest");
+                  setErrorMsg("");
+                  setNotice("");
+                }}
+                className="mt-1 font-semibold text-[#5D7360] hover:text-[#264A32] hover:underline dark:text-zinc-400 dark:hover:text-[#A8DF8E]"
+              >
+                Continue as Guest
+              </button>
             </>
           ) : mode === "signup" ? (
             <>
@@ -203,21 +260,62 @@ export const AuthModal = ({ isOpen, onClose }) => {
               >
                 Forgot Password?
               </button>
-            </>
-          ) : (
-            <div>
-              Remembered your password?{" "}
               <button
                 type="button"
                 onClick={() => {
-                  setMode("signin");
+                  setMode("guest");
                   setErrorMsg("");
                   setNotice("");
                 }}
-                className="font-bold text-[#264A32] hover:underline dark:text-[#A8DF8E]"
+                className="mt-1 font-semibold text-[#5D7360] hover:text-[#264A32] hover:underline dark:text-zinc-400 dark:hover:text-[#A8DF8E]"
               >
-                Sign In
+                Continue as Guest
               </button>
+            </>
+          ) : mode === "forgot" ? (
+            <div className="flex flex-col gap-1">
+              <div>
+                Remembered your password?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signin");
+                    setErrorMsg("");
+                    setNotice("");
+                  }}
+                  className="font-bold text-[#264A32] hover:underline dark:text-[#A8DF8E]"
+                >
+                  Sign In
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("guest");
+                  setErrorMsg("");
+                  setNotice("");
+                }}
+                className="font-semibold text-[#5D7360] hover:text-[#264A32] hover:underline dark:text-zinc-400 dark:hover:text-[#A8DF8E]"
+              >
+                Continue as Guest
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <div>
+                Want to sync across devices?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signin");
+                    setErrorMsg("");
+                    setNotice("");
+                  }}
+                  className="font-bold text-[#264A32] hover:underline dark:text-[#A8DF8E]"
+                >
+                  Sign In with Email
+                </button>
+              </div>
             </div>
           )}
         </div>

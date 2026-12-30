@@ -36,12 +36,19 @@ const galleryImages = [
   { src: "/Geirangerfjord.jpg", name: "Geirangerfjord", country: "Norway" },
 ];
 
-export const HomePage = ({  onNavigate, user, onOpenAuth, onSignOut  }) => {
+export const HomePage = ({
+  onNavigate,
+  user,
+  isGuest,
+  guestName,
+  onOpenAuth,
+  onSignOut,
+}) => {
   const videoRef = useRef(null);
   const [slide, setSlide] = useState(0);
 
   const handleNavigate = (page) => {
-    if (page !== "home" && !user) {
+    if (page !== "home" && !user && !isGuest) {
       onOpenAuth();
       return;
     }
@@ -188,15 +195,27 @@ export const HomePage = ({  onNavigate, user, onOpenAuth, onSignOut  }) => {
 
           {/* Right: Profile & Primary CTA */}
           <div className="flex shrink-0 items-center gap-3">
-            {/* Sign In / Sign Out Button */}
+            {/* Profile / Sign In / Sign Out Button */}
             <button
               type="button"
               onClick={user ? onSignOut : onOpenAuth}
               className="flex items-center gap-1.5 rounded-full border border-[#D4DEC9] bg-white/90 px-3.5 py-2 text-xs font-bold text-[#264A32] transition-colors hover:bg-[#E7F0DE]"
-              title={user ? `Signed in as ${user.email}` : "Sign In"}
+              title={
+                user
+                  ? `Signed in as ${user.email}`
+                  : isGuest
+                    ? `Guest (${guestName || "Guest"}) — Click to sign in`
+                    : "Sign In"
+              }
             >
               <User className="h-4 w-4" />
-              <span>{user ? "Sign Out" : "Sign In"}</span>
+              <span>
+                {user
+                  ? "Sign Out"
+                  : isGuest
+                    ? guestName || "Guest"
+                    : "Sign In"}
+              </span>
             </button>
 
             {/* Forest Green Pill CTA */}
