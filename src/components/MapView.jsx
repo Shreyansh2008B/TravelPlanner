@@ -24,7 +24,49 @@ const POPULAR_DESTINATIONS = [
 export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
   const [selectedPlace, setSelectedPlace] = useState(POPULAR_DESTINATIONS[0]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [isSearching, setIsSearching] = useState(false);
   const mapContainerRef = useRef(null);
+
+  // Live Geocoding API integration
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 3) {
+      setSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=5&language=en&format=json`
+        );
+        const data = await res.json();
+        setSuggestions(data.results || []);
+      } catch {
+        setSuggestions([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const handleSelectSuggestion = (loc) => {
+    const newPlace = {
+      id: `om-${loc.id}`,
+      name: loc.name,
+      country: loc.country || "Unknown",
+      lat: loc.latitude,
+      lon: loc.longitude,
+      desc: "Searched Location",
+      img: "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=600&q=80",
+    };
+    setSelectedPlace(newPlace);
+    setSearchQuery(loc.name);
+    setSuggestions([]);
+  };
 
   // Combine saved trips with popular destinations
   const allPlaces = [
@@ -71,6 +113,15 @@ export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
               placeholder="Search map destinations..."
               className="w-full rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] py-2.5 pl-10 pr-4 text-sm text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400"
             />
+            {suggestions.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-2 z-20 max-h-60 overflow-y-auto rounded-2xl border border-[#DCE5D5] bg-white shadow-xl dark:border-white/10 dark:bg-zinc-900">
+                {suggestions.map((s) => (
+                  <button key={s.id} onClick={() => handleSelectSuggestion(s)} className="w-full px-4 py-2.5 text-left text-sm hover:bg-[#E9F2E1] dark:hover:bg-zinc-800">
+                    {s.name}, {s.country}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
