@@ -75,21 +75,21 @@ const searchLocationsFuzzy = async (text) => {
   }));
 };
 
-// Generate 12 reliable travel photos via Lorem Picsum (no API key, no CORS issues)
+// Generate 12 reliable travel photos via Unsplash Source (high quality, real place photos)
 const fetchPlaceImages = async (placeName, categoryKeyword = "") => {
   const base = placeName.split(",")[0].trim();
   const query = categoryKeyword ? `${base} ${categoryKeyword}` : `${base} travel`;
 
   return Array.from({ length: 12 }, (_, i) => {
-    const seed = encodeURIComponent(`${query}-${i}`);
-    const unsplashSearch = encodeURIComponent(`${base} travel destination`);
+    // Unique signature 'sig' ensures different photos for the same search query
+    const url = `https://source.unsplash.com/featured/800x600/?${encodeURIComponent(query)}&sig=${i}`;
     return {
-      id: `${seed}-${i}`,
+      id: `${base}-${i}`,
       title: `${base} — Photo ${i + 1}`,
-      thumbUrl: `https://picsum.photos/seed/${seed}/800/560`,
-      fullUrl: `https://picsum.photos/seed/${seed}/1600/1120`,
-      pageUrl: `https://unsplash.com/s/photos/${unsplashSearch}`,
-      artist: "Lorem Picsum / Unsplash",
+      thumbUrl: url,
+      fullUrl: url.replace("800x600", "1600x1200"),
+      pageUrl: `https://unsplash.com/s/photos/${encodeURIComponent(base)}`,
+      artist: "Unsplash Source",
     };
   });
 };

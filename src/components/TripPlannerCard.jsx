@@ -106,11 +106,28 @@ const searchLocationsFuzzy = async (text) => {
   }));
 };
 
-// Fetch the best representative photo for a destination using LoremFlickr (real keyword-matched place photos)
+// Fetch the best representative photo for a destination from Wikipedia with Unsplash fallback
 const fetchDestinationCover = async (placeName) => {
-  const clean = placeName.split(",")[0].trim();
-  // LoremFlickr searches Flickr for real photos matching city + landmark tags
-  return `https://loremflickr.com/900/500/${encodeURIComponent(clean)},landmark/all`;
+  const title = placeName.split(",")[0].trim();
+  const params = new URLSearchParams({
+    action: "query",
+    prop: "pageimages",
+    format: "json",
+    piprop: "original",
+    titles: title,
+    origin: "*",
+  });
+  try {
+    const res = await fetch(`https://en.wikipedia.org/w/api.php?${params}`);
+    const data = await res.json();
+    const pages = data?.query?.pages;
+    if (pages) {
+      const page = Object.values(pages)[0];
+      if (page?.original?.source) return page.original.source;
+    }
+  } catch { /* silent */ }
+  // Fallback to Unsplash for a high-quality travel photo if Wikipedia has none
+  return `https://source.unsplash.com/featured/?${encodeURIComponent(title)},landmark,travel`;
 };
 
 export const TripPlannerCard = ({
