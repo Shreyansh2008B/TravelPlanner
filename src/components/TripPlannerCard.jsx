@@ -106,10 +106,11 @@ const searchLocationsFuzzy = async (text) => {
   }));
 };
 
-// Fetch the best representative photo for a destination — uses picsum with a stable seed
+// Fetch the best representative photo for a destination using LoremFlickr (real keyword-matched place photos)
 const fetchDestinationCover = async (placeName) => {
-  const seed = encodeURIComponent(placeName.split(",")[0].trim());
-  return `https://picsum.photos/seed/${seed}/900/500`;
+  const clean = placeName.split(",")[0].trim();
+  // LoremFlickr searches Flickr for real photos matching city + landmark tags
+  return `https://loremflickr.com/900/500/${encodeURIComponent(clean)},landmark/all`;
 };
 
 export const TripPlannerCard = ({
