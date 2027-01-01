@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Home, LayoutDashboard, CalendarDays, Search, Settings as SettingsIcon } from "lucide-react";
+import { Home, LayoutDashboard, CalendarDays, Search, MapPin, Settings as SettingsIcon } from "lucide-react";
 import { Header } from "./components/PlanerBoard";
 import { Sidebar } from "./components/Sidebar";
 import { HomePage } from "./components/HomePage";
 import { Dashboard } from "./components/DashBoard";
 import { TripPlannerCard } from "./components/TripPlannerCard";
 import { LiveSearch } from "./components/LiveSearch";
+import { MapView } from "./components/MapView";
 import { Settings } from "./components/Settings";
 import { AuthModal } from "./components/AuthModal";
 import { supabase } from "./lib/supabase";
@@ -333,6 +334,14 @@ export default function App() {
 
             {activeView === "search" && <LiveSearch />}
 
+            {activeView === "map" && (
+              <MapView
+                savedTrips={savedTrips}
+                onOpenTrip={handleOpenTrip}
+                onCreateTrip={handleCreateNewTrip}
+              />
+            )}
+
             {activeView === "settings" && (
               <Settings
                 user={user}
@@ -352,6 +361,7 @@ export default function App() {
             { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
             { id: "itinerary", label: "Planner",   icon: CalendarDays },
             { id: "search",    label: "Search",    icon: Search },
+            { id: "map",       label: "Map",       icon: MapPin },
             { id: "settings",  label: "Settings",  icon: SettingsIcon },
           ].map(({ id, label, icon: Icon }) => (
             <button

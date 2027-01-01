@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   CalendarDays,
   Search,
+  MapPin,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,6 +15,7 @@ const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "itinerary", label: "Planner", icon: CalendarDays },
   { id: "search", label: "Live Search", icon: Search },
+  { id: "map", label: "Travel Map", icon: MapPin },
 ];
 
 export const Sidebar = ({ activeView, onViewChange, isOpen, onToggle }) => {
