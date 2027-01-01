@@ -1,18 +1,28 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Header } from "./components/PlanerBoard";
 import { Sidebar } from "./components/Sidebar";
 import { HomePage } from "./components/HomePage";
 import { Dashboard } from "./components/DashBoard";
 import { TripPlannerCard } from "./components/TripPlannerCard";
 import { LiveSearch } from "./components/LiveSearch";
+import { Settings } from "./components/Settings";
 import { AuthModal } from "./components/AuthModal";
 import { supabase } from "./lib/supabase";
 
 const STORAGE_KEY = "pinboard_saved_trips_v1";
 
+// Background videos — cycle in strict order: forest → winter → flower → …
+const BG_VIDEOS = ["/forest.mp4", "/winter.mp4", "/flower.mp4"];
+
+const getNextVideo = (current) => {
+  const idx = BG_VIDEOS.indexOf(current);
+  return BG_VIDEOS[(idx + 1) % BG_VIDEOS.length];
+};
+
 const fromDbRow = (row) => ({
   id: row.id,
   destination: row.destination,
+  coverImage: row.cover_image || null,
   startDate: row.start_date || "",
   budgetCurrency: row.budget_currency || "INR",
   expectedBudget: row.expected_budget ?? "",
@@ -29,6 +39,7 @@ const toDbRow = (trip, userId) => ({
   id: trip.id,
   user_id: userId,
   destination: trip.destination,
+  cover_image: trip.coverImage || null,
   start_date: trip.startDate || null,
   budget_currency: trip.budgetCurrency || "INR",
   expected_budget:
@@ -44,12 +55,20 @@ const toDbRow = (trip, userId) => ({
 
 export default function App() {
   const [activeView, setActiveView] = useState("home");
-  const [theme, setTheme] = useState("light");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Only play background video outside of Home and Planner (itinerary)
+  const showBgVideo = activeView !== "home" && activeView !== "itinerary";
+
+  // Random background video state
+  const [bgVideo, setBgVideo] = useState(
+    () => BG_VIDEOS[Math.floor(Math.random() * BG_VIDEOS.length)],
+  );
+  const bgVideoRef = useRef(null);
 
   const [user, setUser] = useState(null);
   const [isGuest, setIsGuest] = useState(
-    () => localStorage.getItem("isGuest") === "true"
+    () => localStorage.getItem("isGuest") === "true",
   );
   const [guestName, setGuestName] = useState(() => {
     try {
@@ -63,6 +82,55 @@ export default function App() {
 
   const [savedTrips, setSavedTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState(null);
+
+  // Apply saved settings (theme, font size, accent) on startup, then listen for changes
+  useEffect(() => {
+    const applyFromStorage = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem("tp_settings_v1") || "{}");
+        // Theme
+        const theme = s.theme || "dark";
+        if (theme === "dark") document.documentElement.classList.add("dark");
+        else if (theme === "light") document.documentElement.classList.remove("dark");
+        else document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
+        // Font size
+        const sizeMap = { Small: "14px", Default: "16px", Large: "18px" };
+        document.documentElement.style.fontSize = sizeMap[s.fontSize] || "16px";
+        // Accent color
+        if (s.accentColor) {
+          document.documentElement.style.setProperty("--accent-dark", s.accentColor);
+        }
+      } catch { document.documentElement.classList.add("dark"); }
+    };
+
+    applyFromStorage();
+
+    const onSettingsChanged = (e) => {
+      const s = e.detail || {};
+      // Update display name in App state
+      if (s.displayName) setGuestName(s.displayName);
+    };
+
+    window.addEventListener("tp-settings-changed", onSettingsChanged);
+    return () => window.removeEventListener("tp-settings-changed", onSettingsChanged);
+  }, []);
+
+  // (video loop is handled by onEnded on the <video> element below)
+
+  // Pause background video when browser tab is hidden
+  useEffect(() => {
+    const onVisibility = () => {
+      const v = bgVideoRef.current;
+      if (!v) return;
+      if (document.hidden) {
+        v.pause();
+      } else {
+        v.play().catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   // Listen to Supabase auth state
   useEffect(() => {
@@ -117,7 +185,7 @@ export default function App() {
     loadTrips();
   }, [user]);
 
-  const handleSaveTrip = async (tripData) => {
+  const handleSaveTrip = useCallback(async (tripData) => {
     const exists = savedTrips.some((t) => t.id === tripData.id);
     const updated = exists
       ? savedTrips.map((t) => (t.id === tripData.id ? tripData : t))
@@ -131,9 +199,9 @@ export default function App() {
     } else {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     }
-  };
+  }, [savedTrips, user]);
 
-  const handleRemoveTrip = async (tripId) => {
+  const handleRemoveTrip = useCallback(async (tripId) => {
     const updated = savedTrips.filter((t) => t.id !== tripId);
     setSavedTrips(updated);
     if (activeTripId === tripId) setActiveTripId(null);
@@ -143,31 +211,34 @@ export default function App() {
     } else {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     }
-  };
+  }, [savedTrips, activeTripId, user]);
 
-  const handleCreateNewTrip = () => {
+  const handleCreateNewTrip = useCallback(() => {
     setActiveTripId(null);
     setActiveView("itinerary");
-  };
+  }, []);
 
-  const handleOpenTrip = (tripId) => {
+  const handleOpenTrip = useCallback((tripId) => {
     setActiveTripId(tripId);
     setActiveView("itinerary");
-  };
+  }, []);
 
-  const handleSignOut = async () => {
+  const handleSignOut = useCallback(async () => {
     await supabase.auth.signOut();
     setIsGuest(false);
     localStorage.removeItem("isGuest");
     setActiveTripId(null);
-  };
+  }, []);
 
-  const handleGuestSignIn = (name) => {
+  const handleGuestSignIn = useCallback((name) => {
     setIsGuest(true);
     setGuestName(name || "Guest");
-  };
+  }, []);
 
-  const activeTrip = savedTrips.find((t) => t.id === activeTripId) || null;
+  const activeTrip = useMemo(
+    () => savedTrips.find((t) => t.id === activeTripId) || null,
+    [savedTrips, activeTripId]
+  );
 
   if (activeView === "home") {
     return (
@@ -190,19 +261,39 @@ export default function App() {
   }
 
   return (
-    <div className={theme === "dark" ? "dark" : ""}>
-      <div className="min-h-screen bg-[#FAFBF7] text-[#14291A] transition-colors dark:bg-zinc-950 dark:text-white">
+    <div
+      className={`relative min-h-screen overflow-hidden ${
+        activeView === "itinerary"
+          ? "bg-black text-white"
+          : "bg-[#FAFBF7] text-[#14291A]"
+      }`}
+    >
+      {/* Random Full-Screen Background Video (hidden on Planner tab) */}
+      {showBgVideo && (
+        <>
+          <video
+            ref={bgVideoRef}
+            key={bgVideo}
+            src={bgVideo}
+            autoPlay
+            muted
+            playsInline
+            preload="metadata"
+            onEnded={() => setBgVideo((prev) => getNextVideo(prev))}
+            className="pointer-events-none fixed inset-0 z-0 h-full w-full object-cover transform-gpu will-change-transform"
+          />
+          <div className="pointer-events-none fixed inset-0 z-0 bg-black/20" />
+        </>
+      )}
+
+      <div className="relative z-10 min-h-screen bg-transparent">
         <Header
-          theme={theme}
           user={user}
           isGuest={isGuest}
           guestName={guestName}
           onOpenAuth={() => setAuthModalOpen(true)}
           onSignOut={handleSignOut}
           onHomeClick={() => setActiveView("home")}
-          onThemeToggle={() =>
-            setTheme((t) => (t === "light" ? "dark" : "light"))
-          }
         />
 
         <div className="flex pt-16">
@@ -214,16 +305,15 @@ export default function App() {
           />
 
           <main
-            className={`w-full flex-1 p-5 transition-[margin] duration-300 ease-in-out md:p-8 ${
+            className={`w-full flex-1 bg-transparent p-5 transition-[margin] duration-300 ease-in-out md:p-8 ${
               sidebarOpen ? "md:ml-56" : "md:ml-0"
             }`}
           >
-            {/* Mobile View Tabs */}
+            {/* Mobile View Tabs (Weather removed) */}
             <div className="mb-5 flex gap-2 overflow-x-auto md:hidden">
               {[
                 { id: "home", label: "Home" },
                 { id: "dashboard", label: "Dashboard" },
-                { id: "weather", label: "Weather" },
                 { id: "itinerary", label: "Planner" },
                 { id: "search", label: "Live Search" },
                 { id: "settings", label: "Settings" },
@@ -234,8 +324,8 @@ export default function App() {
                   onClick={() => setActiveView(id)}
                   className={`flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                     activeView === id
-                      ? "bg-[#264A32] text-white shadow-xs dark:bg-[#4A7C59]"
-                      : "border border-[#DCE5D5] bg-white text-[#3C5844] dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300"
+                      ? "bg-[#264A32] text-white shadow-xs"
+                      : "border border-[#DCE5D5] bg-white text-[#3C5844]"
                   }`}
                 >
                   {label}
@@ -263,6 +353,16 @@ export default function App() {
             )}
 
             {activeView === "search" && <LiveSearch />}
+
+            {activeView === "settings" && (
+              <Settings
+                user={user}
+                isGuest={isGuest}
+                guestName={guestName}
+                onSignOut={handleSignOut}
+                onOpenAuth={() => setAuthModalOpen(true)}
+              />
+            )}
           </main>
         </div>
 

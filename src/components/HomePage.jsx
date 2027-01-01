@@ -45,17 +45,45 @@ export const HomePage = ({
   onSignOut,
 }) => {
   const videoRef = useRef(null);
+  const switchTimerRef = useRef(null);
+  const endTimerRef = useRef(null);
   const [slide, setSlide] = useState(0);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+
+  // Clean up transition timers if HomePage unmounts early
+  useEffect(() => {
+    return () => {
+      clearTimeout(switchTimerRef.current);
+      clearTimeout(endTimerRef.current);
+    };
+  }, []);
 
   const handleNavigate = (page) => {
+    if (isTransitioning) return;
+
     if (page !== "home" && !user && !isGuest) {
       onOpenAuth();
       return;
     }
-    if (page !== "home" && videoRef.current) {
-      videoRef.current.pause();
+
+    if (page === "home") {
+      onNavigate("home");
+      return;
     }
-    onNavigate(page);
+
+    // Play the pure white cloud curtain animation before switching views
+    setIsTransitioning(true);
+
+    switchTimerRef.current = setTimeout(() => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      onNavigate(page);
+    }, 460);
+
+    endTimerRef.current = setTimeout(() => {
+      setIsTransitioning(false);
+    }, 980);
   };
 
   // Play video only while HomePage is active; pause & reset when leaving
@@ -109,6 +137,47 @@ export const HomePage = ({
 
   return (
     <div className="min-h-screen bg-[#FAFBF7] font-sans text-[#14291A]">
+      {/* ===== PURE WHITE CLOUD CURTAIN TRANSITION (->  <- then <-  ->) ===== */}
+      {isTransitioning && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[100] overflow-hidden"
+        >
+          {/* Left Cloud Wall (-> then <-) */}
+          <div className="animate-cloud-curtain-left fixed inset-y-0 left-0 w-[62vw]">
+            <div className="absolute inset-0 bg-gradient-to-r from-white via-white to-white/80" />
+            <div className="absolute -right-24 -top-16 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -right-28 top-1/4 h-96 w-96 rounded-full bg-white blur-lg" />
+            <div className="absolute -right-20 top-1/2 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -right-24 -bottom-16 h-80 w-96 rounded-full bg-white blur-xl" />
+          </div>
+
+          {/* Right Cloud Wall (<- then ->) */}
+          <div className="animate-cloud-curtain-right fixed inset-y-0 right-0 w-[62vw]">
+            <div className="absolute inset-0 bg-gradient-to-l from-white via-white to-white/80" />
+            <div className="absolute -left-24 -top-16 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -left-28 top-1/4 h-96 w-96 rounded-full bg-white blur-lg" />
+            <div className="absolute -left-20 top-1/2 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -left-24 -bottom-16 h-80 w-96 rounded-full bg-white blur-xl" />
+          </div>
+
+          {/* Subtle center loading badge */}
+          <div className="fixed inset-0 flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3 text-[#264A32]">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E9F2E1] shadow-sm">
+                <Compass
+                  className="h-6 w-6 animate-spin"
+                  style={{ animationDuration: "1.8s" }}
+                />
+              </div>
+              <span className="text-xs font-extrabold uppercase tracking-[0.2em]">
+                Loading Dashboard
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===== NATURE-THEMED LIGHT FROSTED NAVBAR ===== */}
       <nav className="fixed top-0 left-0 right-0 z-50 w-full border-b border-[#DCE5D5]/80 bg-[#F7F9F4]/90 text-[#1F3A28] shadow-xs backdrop-blur-md">
         {/* Decorative top-left botanical leaf accent */}
@@ -148,50 +217,10 @@ export const HomePage = ({
                 PINBOARD
               </div>
               <div className="mt-0.5 text-[8px] font-semibold uppercase tracking-[0.2em] text-[#5B7360]">
-                Earth • Weather • Travel
+                Earth • Travel
               </div>
             </div>
           </button>
-
-          {/* Center: Clean Navigation Links */}
-          <div className="hidden items-center gap-6 text-sm font-medium text-[#2C4735] lg:flex">
-            <button
-              type="button"
-              onClick={() => handleNavigate("home")}
-              className="flex items-center gap-1 border-b-2 border-[#4A7C59] pb-1 font-semibold text-[#1E3B28]"
-            >
-              Home
-              <Leaf className="h-3.5 w-3.5 text-[#4A7C59]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate("dashboard")}
-              className="pb-1 transition-colors hover:text-[#4A7C59]"
-            >
-              Weather
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate("dashboard")}
-              className="pb-1 transition-colors hover:text-[#4A7C59]"
-            >
-              Currency
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate("itinerary")}
-              className="pb-1 transition-colors hover:text-[#4A7C59]"
-            >
-              Planner
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate("search")}
-              className="pb-1 transition-colors hover:text-[#4A7C59]"
-            >
-              Live Search
-            </button>
-          </div>
 
           {/* Right: Profile & Primary CTA */}
           <div className="flex shrink-0 items-center gap-3">
@@ -210,11 +239,7 @@ export const HomePage = ({
             >
               <User className="h-4 w-4" />
               <span>
-                {user
-                  ? "Sign Out"
-                  : isGuest
-                    ? guestName || "Guest"
-                    : "Sign In"}
+                {user ? "Sign Out" : isGuest ? guestName || "Guest" : "Sign In"}
               </span>
             </button>
 

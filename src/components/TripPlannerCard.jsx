@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Search,
   MapPin,
@@ -106,6 +106,12 @@ const searchLocationsFuzzy = async (text) => {
   }));
 };
 
+// Fetch the best representative photo for a destination — uses picsum with a stable seed
+const fetchDestinationCover = async (placeName) => {
+  const seed = encodeURIComponent(placeName.split(",")[0].trim());
+  return `https://picsum.photos/seed/${seed}/900/500`;
+};
+
 export const TripPlannerCard = ({
   savedTrip,
   onSaveTrip,
@@ -120,15 +126,21 @@ export const TripPlannerCard = ({
 
   // Selected destination & weather
   const [destination, setDestination] = useState(null);
+  const [coverImage, setCoverImage] = useState(null);
   const [weather, setWeather] = useState(null);
   const [loadingWeather, setLoadingWeather] = useState(false);
-  const [localTime, setLocalTime] = useState("");
+  const localTimeRef = useRef(null); // direct DOM ref — avoids re-render every second
 
   // Start date for the itinerary
   const [startDate, setStartDate] = useState("");
 
   // Expected budget & actual spent (editable anytime, including after saving)
-  const [budgetCurrency, setBudgetCurrency] = useState("INR");
+  const [budgetCurrency, setBudgetCurrency] = useState(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem("tp_settings_v1") || "{}");
+      return s.currency || "INR";
+    } catch { return "INR"; }
+  });
   const [expectedBudget, setExpectedBudget] = useState("");
   const [actualSpent, setActualSpent] = useState("");
 
@@ -153,6 +165,18 @@ export const TripPlannerCard = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [saveError, setSaveError] = useState("");
 
+  // Listen for settings changes (e.g. default currency)
+  useEffect(() => {
+    const onSettingsChanged = (e) => {
+      const s = e.detail || {};
+      if (s.currency && !savedTrip?.budgetCurrency) {
+        setBudgetCurrency(s.currency);
+      }
+    };
+    window.addEventListener("tp-settings-changed", onSettingsChanged);
+    return () => window.removeEventListener("tp-settings-changed", onSettingsChanged);
+  }, [savedTrip]);
+
   // 1. Load selected savedTrip
   useEffect(() => {
     if (savedTrip) {
@@ -173,6 +197,7 @@ export const TripPlannerCard = ({
       if (savedTrip.actualSpent !== undefined)
         setActualSpent(String(savedTrip.actualSpent));
       if (savedTrip.weather) setWeather(savedTrip.weather);
+      if (savedTrip.coverImage) setCoverImage(savedTrip.coverImage);
       if (savedTrip.budgetInfo) setBudgetInfo(savedTrip.budgetInfo);
       if (savedTrip.days?.length) setDays(savedTrip.days);
       if (savedTrip.compareCity) {
@@ -183,10 +208,14 @@ export const TripPlannerCard = ({
     }
   }, [savedTrip]);
 
-  // 2. Live clock for destination's timezone
+  // 2. Live clock — update DOM directly to avoid re-rendering the whole component every second
   useEffect(() => {
-    if (!destination?.timezone) return;
+    if (!destination?.timezone) {
+      if (localTimeRef.current) localTimeRef.current.textContent = "";
+      return;
+    }
     const updateClock = () => {
+      if (!localTimeRef.current) return;
       try {
         const formatted = new Intl.DateTimeFormat("en-US", {
           timeZone: destination.timezone,
@@ -195,9 +224,9 @@ export const TripPlannerCard = ({
           minute: "2-digit",
           second: "2-digit",
         }).format(new Date());
-        setLocalTime(formatted);
+        localTimeRef.current.textContent = `· ${formatted}`;
       } catch {
-        setLocalTime("");
+        localTimeRef.current.textContent = "";
       }
     };
     updateClock();
@@ -265,10 +294,18 @@ export const TripPlannerCard = ({
 
   const handleSelectLocation = async (loc) => {
     setDestination(loc);
+    setCoverImage(null); // reset while fetching
     setSaveError("");
     setShowSuggestions(false);
     setSearchResults([]);
     setQuery(`${loc.name}${loc.country ? `, ${loc.country}` : ""}`);
+
+    // Fetch destination cover image and weather in parallel
+    const label = `${loc.name}${loc.country ? `, ${loc.country}` : ""}`;
+    fetchDestinationCover(label).then((url) => {
+      if (url) setCoverImage(url);
+    });
+
     setLoadingWeather(true);
     try {
       const res = await fetch(
@@ -409,6 +446,7 @@ export const TripPlannerCard = ({
     const payload = {
       id: savedTrip?.id || `trip-${Date.now()}`,
       destination,
+      coverImage: coverImage || savedTrip?.coverImage || null,
       startDate,
       budgetCurrency,
       expectedBudget: expectedBudget === "" ? "" : Number(expectedBudget),
@@ -469,12 +507,12 @@ export const TripPlannerCard = ({
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Header Bar + New / Remove / Save Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#DCE5D5] bg-white p-6 shadow-xs dark:border-white/10 dark:bg-zinc-950">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/15 bg-black/35 p-6 text-white shadow-xl backdrop-blur-md">
         <div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#14291A] dark:text-white">
+          <h2 className="text-2xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
             Trip Workspace
           </h2>
-          <p className="mt-1 text-sm text-[#5D7360] dark:text-zinc-400">
+          <p className="mt-1 text-sm text-white/75">
             Search a destination, plan your {days.length}-day trip, track your
             budget vs actual spend, and save your progress.
           </p>
@@ -485,7 +523,7 @@ export const TripPlannerCard = ({
             <button
               type="button"
               onClick={onNewTrip}
-              className="inline-flex items-center gap-2 rounded-full border border-[#DCE5D5] bg-[#FAFBF7] px-4 py-2.5 text-sm font-semibold text-[#14291A] transition hover:bg-[#E9F2E1] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
               <Plus className="h-4 w-4" />
               New Trip
@@ -496,7 +534,7 @@ export const TripPlannerCard = ({
             <button
               type="button"
               onClick={handleRemoveTrip}
-              className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+              className="inline-flex items-center gap-2 rounded-full border border-red-400/30 bg-red-500/15 px-4 py-2.5 text-sm font-semibold text-red-200 transition hover:bg-red-500/30"
             >
               <Trash2 className="h-4 w-4" />
               Remove Trip
@@ -506,11 +544,11 @@ export const TripPlannerCard = ({
           <button
             type="button"
             onClick={handleSaveTrip}
-            className="inline-flex items-center gap-2 rounded-full bg-[#264A32] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#1C3825] active:scale-95 dark:bg-[#4A7C59]"
+            className="inline-flex items-center gap-2 rounded-full bg-[#A8DF8E] px-5 py-2.5 text-sm font-bold text-[#14291A] shadow-lg transition hover:bg-[#95d178] active:scale-95"
           >
             {savedNotice ? (
               <>
-                <Check className="h-4 w-4 text-[#A8DF8E]" />
+                <Check className="h-4 w-4" />
                 Trip Saved
               </>
             ) : (
@@ -525,17 +563,17 @@ export const TripPlannerCard = ({
 
       {/* Empty-Trip Validation Warning */}
       {saveError && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <AlertCircle className="h-4 w-4 shrink-0" />
+        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/20 px-4 py-3 text-sm font-medium text-amber-100 backdrop-blur-md">
+          <AlertCircle className="h-4 w-4 shrink-0 text-amber-300" />
           <span>{saveError}</span>
         </div>
       )}
 
       {/* 1. DESTINATION SEARCH & LIVE SUGGESTIONS */}
-      <div className="rounded-3xl border border-[#DCE5D5] bg-white p-6 shadow-xs dark:border-white/10 dark:bg-zinc-950">
+      <div className="rounded-3xl border border-white/15 bg-black/35 p-6 text-white shadow-xl backdrop-blur-md">
         <form onSubmit={handleSearch} className="relative flex gap-2">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C826F] dark:text-zinc-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" />
             <input
               type="text"
               value={query}
@@ -545,13 +583,13 @@ export const TripPlannerCard = ({
                 setShowSuggestions(true);
               }}
               placeholder="Search city (e.g. Paris)..."
-              className="w-full rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] py-2.5 pl-10 pr-4 text-sm text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-[#6BA377] dark:focus:bg-zinc-800"
+              className="w-full rounded-xl border border-white/15 bg-white/10 py-2.5 pl-10 pr-4 text-sm text-white placeholder-white/50 outline-none transition focus:border-[#A8DF8E]/70 focus:bg-white/15"
             />
           </div>
           <button
             type="submit"
             disabled={searching}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#264A32] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1C3825] disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#A8DF8E] px-5 py-2.5 text-sm font-bold text-[#14291A] transition hover:bg-[#95d178] disabled:opacity-60"
           >
             {searching ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -563,21 +601,21 @@ export const TripPlannerCard = ({
 
         {/* Live Matching Locations Dropdown */}
         {showSuggestions && searchResults.length > 0 && (
-          <div className="mt-3 max-h-60 divide-y divide-[#E4ECDE] overflow-y-auto rounded-2xl border border-[#DCE5D5] bg-[#FAFBF7] dark:divide-white/10 dark:border-white/15 dark:bg-zinc-900">
+          <div className="mt-3 max-h-60 divide-y divide-white/10 overflow-y-auto rounded-2xl border border-white/15 bg-black/60 backdrop-blur-md">
             {searchResults.map((loc) => (
               <button
                 key={loc.id}
                 type="button"
                 onClick={() => handleSelectLocation(loc)}
-                className="flex w-full items-center justify-between px-4 py-3 text-left text-sm transition hover:bg-[#E9F2E1] dark:hover:bg-zinc-800"
+                className="flex w-full items-center justify-between px-4 py-3 text-left text-sm transition hover:bg-white/15"
               >
-                <span className="flex items-center gap-2 font-semibold text-[#14291A] dark:text-white">
-                  <MapPin className="h-4 w-4 text-[#4A7C59] dark:text-[#A8DF8E]" />
+                <span className="flex items-center gap-2 font-semibold text-white">
+                  <MapPin className="h-4 w-4 text-[#A8DF8E]" />
                   {loc.name}
                   {loc.admin1 ? `, ${loc.admin1}` : ""}
                   {loc.country ? `, ${loc.country}` : ""}
                 </span>
-                <span className="text-xs text-[#6C826F] dark:text-zinc-400">
+                <span className="text-xs text-white/60">
                   {loc.latitude.toFixed(2)}°, {loc.longitude.toFixed(2)}°
                 </span>
               </button>
@@ -587,50 +625,50 @@ export const TripPlannerCard = ({
 
         {/* Selected Destination Coordinates, Timezone & 7-Day Forecast */}
         {destination && (
-          <div className="mt-6 space-y-5 border-t border-[#E4ECDE] pt-6 dark:border-white/10">
+          <div className="mt-6 space-y-5 border-t border-white/15 pt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#5B7360] dark:text-zinc-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
                   {destination.latitude.toFixed(4)}° N,{" "}
                   {destination.longitude.toFixed(4)}° E
                 </div>
-                <h3 className="text-2xl font-extrabold text-[#14291A] dark:text-white">
+                <h3 className="text-2xl font-extrabold text-white">
                   {destination.name}, {destination.country}
                 </h3>
               </div>
 
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#DCE5D5] bg-[#F3F7EE] px-4 py-2 text-xs font-semibold text-[#1E3B28] dark:border-white/10 dark:bg-zinc-900 dark:text-[#A8DF8E]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-[#A8DF8E]">
                 <Clock className="h-4 w-4" />
                 <span>{destination.timezone || "Loading timezone..."}</span>
-                {localTime && <span>· {localTime}</span>}
+                <span ref={localTimeRef} />
               </div>
             </div>
 
             {loadingWeather ? (
-              <div className="flex items-center gap-2 text-sm text-[#5D7360] dark:text-zinc-400">
+              <div className="flex items-center gap-2 text-sm text-white/70">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Fetching live forecast...
               </div>
             ) : (
               weather?.current && (
                 <>
-                  <div className="flex flex-wrap items-center gap-6 rounded-2xl bg-[#F3F7EE] p-5 dark:bg-zinc-900">
+                  <div className="flex flex-wrap items-center gap-6 rounded-2xl border border-white/10 bg-white/10 p-5">
                     <div className="flex items-center gap-3">
-                      <CloudSun className="h-10 w-10 text-[#4A7C59]" />
+                      <CloudSun className="h-10 w-10 text-[#A8DF8E]" />
                       <div>
-                        <div className="text-3xl font-extrabold text-[#14291A] dark:text-white">
+                        <div className="text-3xl font-extrabold text-white">
                           {Math.round(weather.current.temperature_2m)}°C
                         </div>
-                        <div className="text-xs font-medium text-[#5D7360] dark:text-zinc-400">
+                        <div className="text-xs font-medium text-white/75">
                           {weatherLabel(weather.current.weather_code)}
                         </div>
                       </div>
                     </div>
-                    <div className="text-xs text-[#3C5844] dark:text-zinc-300">
+                    <div className="text-xs text-white/80">
                       Humidity:{" "}
                       <strong>{weather.current.relative_humidity_2m}%</strong>
                     </div>
-                    <div className="text-xs text-[#3C5844] dark:text-zinc-300">
+                    <div className="text-xs text-white/80">
                       Wind:{" "}
                       <strong>{weather.current.wind_speed_10m} km/h</strong>
                     </div>
@@ -641,18 +679,18 @@ export const TripPlannerCard = ({
                     {weather.daily.time.map((dateStr, idx) => (
                       <div
                         key={dateStr}
-                        className="rounded-xl border border-[#E4ECDE] bg-[#FAFBF7] p-3 text-center dark:border-white/10 dark:bg-zinc-900"
+                        className="rounded-xl border border-white/10 bg-white/10 p-3 text-center"
                       >
-                        <div className="text-[11px] font-bold text-[#5B7360] dark:text-zinc-400">
+                        <div className="text-[11px] font-bold text-white/70">
                           {new Date(dateStr).toLocaleDateString("en-US", {
                             weekday: "short",
                             day: "numeric",
                           })}
                         </div>
-                        <div className="mt-1 text-sm font-extrabold text-[#14291A] dark:text-white">
+                        <div className="mt-1 text-sm font-extrabold text-white">
                           {Math.round(weather.daily.temperature_2m_max[idx])}°
                         </div>
-                        <div className="text-[11px] text-[#6C826F] dark:text-zinc-500">
+                        <div className="text-[11px] text-white/55">
                           {Math.round(weather.daily.temperature_2m_min[idx])}°
                         </div>
                       </div>
@@ -676,10 +714,10 @@ export const TripPlannerCard = ({
         </div>
 
         {/* Compare City */}
-        <div className="rounded-3xl border border-[#DCE5D5] bg-white p-6 shadow-xs lg:col-span-7 dark:border-white/10 dark:bg-zinc-950">
-          <h3 className="flex items-center gap-2 text-lg font-bold text-[#14291A] dark:text-white">
-            <Scale className="h-5 w-5 text-[#4A7C59]" />
-            Compare Destinations
+        <div className="rounded-3xl border border-white/15 bg-black/35 p-6 text-white shadow-xl backdrop-blur-md lg:col-span-7">
+          <h3 className="flex items-center gap-2 text-lg font-bold text-white">
+            <Scale className="h-5 w-5 text-[#A8DF8E]" />
+            Compare Destinations Weather
           </h3>
 
           <form onSubmit={handleCompare} className="mt-3 flex gap-2">
@@ -692,31 +730,31 @@ export const TripPlannerCard = ({
                 setShowCompareSuggestions(true);
               }}
               placeholder="Compare with city (e.g. London)"
-              className="flex-1 rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-4 py-2 text-sm text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-[#6BA377] dark:focus:bg-zinc-800"
+              className="flex-1 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm text-white placeholder-white/50 outline-none transition focus:border-[#A8DF8E]/70 focus:bg-white/15"
             />
             <button
               type="submit"
               disabled={comparing}
-              className="rounded-xl bg-[#264A32] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1C3825] disabled:opacity-60"
+              className="rounded-xl bg-[#A8DF8E] px-4 py-2 text-sm font-bold text-[#14291A] transition hover:bg-[#95d178] disabled:opacity-60"
             >
               {comparing ? "..." : "Compare"}
             </button>
           </form>
 
           {showCompareSuggestions && compareResults.length > 0 && (
-            <div className="mt-2 max-h-48 divide-y divide-[#E4ECDE] overflow-y-auto rounded-xl border border-[#DCE5D5] bg-[#FAFBF7] dark:divide-white/10 dark:border-white/15 dark:bg-zinc-900">
+            <div className="mt-2 max-h-48 divide-y divide-white/10 overflow-y-auto rounded-xl border border-white/15 bg-black/60 backdrop-blur-md">
               {compareResults.map((city) => (
                 <button
                   key={city.id}
                   type="button"
                   onClick={() => handleSelectCompareCity(city)}
-                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-[#14291A] transition hover:bg-[#E9F2E1] dark:text-white dark:hover:bg-zinc-800"
+                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-white transition hover:bg-white/15"
                 >
                   <span>
                     {city.name}
                     {city.country ? `, ${city.country}` : ""}
                   </span>
-                  <span className="font-normal text-[#6C826F] dark:text-zinc-400">
+                  <span className="font-normal text-white/60">
                     {city.latitude.toFixed(1)}°, {city.longitude.toFixed(1)}°
                   </span>
                 </button>
@@ -725,15 +763,15 @@ export const TripPlannerCard = ({
           )}
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-[#E4ECDE] bg-[#FAFBF7] p-4 dark:border-white/10 dark:bg-zinc-900">
-              <div className="text-xs font-semibold uppercase text-[#6C826F] dark:text-zinc-400">
+            <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
+              <div className="text-xs font-semibold uppercase text-white/60">
                 Primary
               </div>
-              <div className="mt-1 text-lg font-bold text-[#14291A] dark:text-white">
+              <div className="mt-1 text-lg font-bold text-white">
                 {destination ? `${destination.name}` : "Select a city"}
               </div>
               {weather?.current && (
-                <div className="mt-2 space-y-1 text-xs text-[#3C5844] dark:text-zinc-300">
+                <div className="mt-2 space-y-1 text-xs text-white/80">
                   <div>
                     Temp:{" "}
                     <strong>
@@ -748,15 +786,15 @@ export const TripPlannerCard = ({
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#E4ECDE] bg-[#FAFBF7] p-4 dark:border-white/10 dark:bg-zinc-900">
-              <div className="text-xs font-semibold uppercase text-[#6C826F] dark:text-zinc-400">
+            <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
+              <div className="text-xs font-semibold uppercase text-white/60">
                 Comparison
               </div>
-              <div className="mt-1 text-lg font-bold text-[#14291A] dark:text-white">
+              <div className="mt-1 text-lg font-bold text-white">
                 {compareCity ? compareCity.name : "Click Compare"}
               </div>
               {compareWeather?.current && (
-                <div className="mt-2 space-y-1 text-xs text-[#3C5844] dark:text-zinc-300">
+                <div className="mt-2 space-y-1 text-xs text-white/80">
                   <div>
                     Temp:{" "}
                     <strong>
@@ -778,14 +816,14 @@ export const TripPlannerCard = ({
       </div>
 
       {/* 3. EXPECTED BUDGET VS ACTUAL SPENT */}
-      <div className="rounded-3xl border border-[#DCE5D5] bg-white p-6 shadow-xs dark:border-white/10 dark:bg-zinc-950">
+      <div className="rounded-3xl border border-white/15 bg-black/35 p-6 text-white shadow-xl backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="flex items-center gap-2 text-lg font-bold text-[#14291A] dark:text-white">
-              <Wallet className="h-5 w-5 text-[#4A7C59]" />
+            <h3 className="flex items-center gap-2 text-lg font-bold text-white">
+              <Wallet className="h-5 w-5 text-[#A8DF8E]" />
               Trip Budget Tracker
             </h3>
-            <p className="mt-0.5 text-xs text-[#6C826F] dark:text-zinc-400">
+            <p className="mt-0.5 text-xs text-white/65">
               Set your expected budget now, and update your actual spend anytime
               — even after saving the trip.
             </p>
@@ -794,13 +832,23 @@ export const TripPlannerCard = ({
           <select
             value={budgetCurrency}
             onChange={(e) => setBudgetCurrency(e.target.value)}
-            className="rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-3 py-1.5 text-xs font-semibold text-[#14291A] outline-none transition focus:border-[#4A7C59] dark:border-white/15 dark:bg-zinc-900 dark:text-white"
+            className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#A8DF8E]/70"
           >
-            <option value="INR">INR (₹)</option>
-            <option value="USD">USD ($)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
-            <option value="JPY">JPY (¥)</option>
+            <option value="INR" className="bg-zinc-900 text-white">
+              INR (₹)
+            </option>
+            <option value="USD" className="bg-zinc-900 text-white">
+              USD ($)
+            </option>
+            <option value="EUR" className="bg-zinc-900 text-white">
+              EUR (€)
+            </option>
+            <option value="GBP" className="bg-zinc-900 text-white">
+              GBP (£)
+            </option>
+            <option value="JPY" className="bg-zinc-900 text-white">
+              JPY (¥)
+            </option>
           </select>
         </div>
 
@@ -808,7 +856,7 @@ export const TripPlannerCard = ({
           <div>
             <label
               htmlFor="expected-budget"
-              className="mb-1.5 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300"
+              className="mb-1.5 block text-xs font-semibold text-white/80"
             >
               Expected Budget ({budgetCurrency})
             </label>
@@ -820,14 +868,14 @@ export const TripPlannerCard = ({
               value={expectedBudget}
               onChange={(e) => setExpectedBudget(e.target.value)}
               placeholder="e.g. 25000"
-              className="w-full rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-4 py-2.5 text-sm font-semibold text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-[#6BA377] dark:focus:bg-zinc-800"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white placeholder-white/45 outline-none transition focus:border-[#A8DF8E]/70 focus:bg-white/15"
             />
           </div>
 
           <div>
             <label
               htmlFor="actual-spent"
-              className="mb-1.5 block text-xs font-semibold text-[#3C5844] dark:text-zinc-300"
+              className="mb-1.5 block text-xs font-semibold text-white/80"
             >
               Actual Spent ({budgetCurrency})
             </label>
@@ -839,254 +887,222 @@ export const TripPlannerCard = ({
               value={actualSpent}
               onChange={(e) => setActualSpent(e.target.value)}
               placeholder="Enter amount spent after/during trip"
-              className="w-full rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-4 py-2.5 text-sm font-semibold text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-[#6BA377] dark:focus:bg-zinc-800"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white placeholder-white/45 outline-none transition focus:border-[#A8DF8E]/70 focus:bg-white/15"
             />
           </div>
         </div>
 
         {/* Live Comparison Result */}
         {hasComparison && (
-          <div className="mt-4 space-y-2.5">
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold ${
-                budgetDiff > 0
-                  ? "border-[#CFE0C5] bg-[#F1F7EC] text-[#264A32] dark:border-[#4A7C59]/40 dark:bg-[#264A32]/25 dark:text-[#A8DF8E]"
-                  : budgetDiff < 0
-                    ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
-                    : "border-[#DCE5D5] bg-[#FAFBF7] text-[#3C5844] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200"
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                {budgetDiff > 0 ? (
+          <div className="mt-5 space-y-3 rounded-2xl border border-white/10 bg-white/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
+              <span className="flex items-center gap-2">
+                {budgetDiff >= 0 ? (
                   <>
-                    <TrendingDown className="h-4 w-4" />
-                    You spent <strong>less</strong> than expected by{" "}
-                    {Math.abs(budgetDiff).toLocaleString()} {budgetCurrency}
-                  </>
-                ) : budgetDiff < 0 ? (
-                  <>
-                    <TrendingUp className="h-4 w-4" />
-                    You spent <strong>more</strong> than expected by{" "}
-                    {Math.abs(budgetDiff).toLocaleString()} {budgetCurrency}
+                    <TrendingDown className="h-4 w-4 text-[#A8DF8E]" />
+                    <span className="text-[#A8DF8E]">
+                      Under budget by {budgetCurrency}{" "}
+                      {Math.abs(budgetDiff).toLocaleString()}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    You spent the <strong>exact</strong> expected budget
+                    <TrendingUp className="h-4 w-4 text-red-300" />
+                    <span className="text-red-300">
+                      Over budget by {budgetCurrency}{" "}
+                      {Math.abs(budgetDiff).toLocaleString()}
+                    </span>
                   </>
                 )}
               </span>
-
-              {expectedNum > 0 && (
-                <span className="text-xs opacity-80">
-                  {Math.round((spentNum / expectedNum) * 100)}% of budget used
-                </span>
-              )}
+              <span className="text-xs font-semibold text-white/75">
+                {spentPercent}% used
+              </span>
             </div>
 
-            {expectedNum > 0 && (
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E4ECDE] dark:bg-zinc-800">
-                <div
-                  style={{ width: `${spentPercent}%` }}
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    budgetDiff < 0 ? "bg-red-500" : "bg-[#4A7C59]"
-                  }`}
-                />
-              </div>
-            )}
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  budgetDiff >= 0 ? "bg-[#A8DF8E]" : "bg-red-400"
+                }`}
+                style={{ width: `${spentPercent}%` }}
+              />
+            </div>
           </div>
         )}
       </div>
 
-      {/* 4. CUSTOM-LENGTH ITINERARY BUILDER */}
-      <div className="rounded-3xl border border-[#DCE5D5] bg-white p-6 shadow-xs dark:border-white/10 dark:bg-zinc-950">
+      {/* 4. CUSTOM-LENGTH DAY-BY-DAY ITINERARY */}
+      <div className="rounded-3xl border border-white/15 bg-black/35 p-6 text-white shadow-xl backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className="flex items-center gap-2 text-lg font-bold text-[#14291A] dark:text-white">
-              <CalendarDays className="h-5 w-5 text-[#4A7C59]" />
-              {days.length}-Day Planner
-              {activeDayDate && (
-                <span className="rounded-full bg-[#E9F2E1] px-2.5 py-0.5 text-xs font-semibold text-[#264A32] dark:bg-[#264A32]/50 dark:text-[#A8DF8E]">
-                  {activeDayDate}
-                </span>
-              )}
+            <h3 className="flex items-center gap-2 text-lg font-bold text-white">
+              <CalendarDays className="h-5 w-5 text-[#A8DF8E]" />
+              Itinerary Planner
             </h3>
-            {activeDayData.activities.length > 0 && (
-              <p className="mt-0.5 text-xs text-[#6C826F] dark:text-zinc-400">
-                {activeDayCompletedCount} of {activeDayData.activities.length}{" "}
-                tasks marked done
-              </p>
-            )}
+            <p className="mt-0.5 text-xs text-white/65">
+              {activeDayData.activities.length > 0
+                ? `${activeDayCompletedCount} of ${activeDayData.activities.length} activities completed on Day ${selectedDay}`
+                : `Add activities for Day ${selectedDay}`}
+            </p>
           </div>
 
-          {/* Start Date Picker */}
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="trip-start-date"
-              className="text-xs font-semibold text-[#5D7360] dark:text-zinc-400"
-            >
-              Start Day:
-            </label>
+          <div className="flex flex-wrap items-center gap-2">
             <input
-              id="trip-start-date"
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-3 py-1.5 text-xs font-semibold text-[#14291A] outline-none transition focus:border-[#4A7C59] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:focus:border-[#6BA377]"
+              className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#A8DF8E]/70 [color-scheme:dark]"
             />
+            <button
+              type="button"
+              onClick={handleAddDay}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Day
+            </button>
           </div>
         </div>
 
         {/* Day Tabs */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+        <div className="mt-4 flex flex-wrap gap-2">
           {days.map((d) => {
-            const labelDate = formatDayDate(startDate, d.day - 1);
-            const doneCount = d.activities.filter((a) => a.completed).length;
+            const isSelected = d.day === selectedDay;
             return (
-              <div key={d.day} className="group flex items-center">
+              <div
+                key={d.day}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  isSelected
+                    ? "border-[#A8DF8E] bg-[#A8DF8E] text-[#14291A]"
+                    : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setSelectedDay(d.day)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                    selectedDay === d.day
-                      ? "bg-[#264A32] text-white"
-                      : "border border-[#DCE5D5] bg-[#FAFBF7] text-[#3C5844] hover:bg-[#E9F2E1] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  }`}
+                  className="outline-none"
                 >
-                  <span>
-                    Day {d.day}
-                    {labelDate ? ` · ${labelDate}` : ""} ({doneCount}/
-                    {d.activities.length})
-                  </span>
-                  {days.length > 1 && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveDay(d.day);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.stopPropagation();
-                          handleRemoveDay(d.day);
-                        }
-                      }}
-                      title={`Remove Day ${d.day}`}
-                      className="rounded p-0.5 opacity-70 transition hover:bg-black/20 hover:opacity-100"
-                    >
-                      <X className="h-3 w-3" />
-                    </span>
-                  )}
+                  Day {d.day}
                 </button>
+                {days.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveDay(d.day)}
+                    title={`Remove Day ${d.day}`}
+                    className={`rounded-full p-0.5 transition ${
+                      isSelected
+                        ? "hover:bg-black/15"
+                        : "text-white/60 hover:bg-white/20 hover:text-white"
+                    }`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             );
           })}
+        </div>
 
-          <button
-            type="button"
-            onClick={handleAddDay}
-            className="inline-flex items-center gap-1 rounded-xl border border-dashed border-[#4A7C59] px-3 py-1.5 text-xs font-semibold text-[#264A32] transition hover:bg-[#E9F2E1] dark:border-[#6BA377] dark:text-[#A8DF8E] dark:hover:bg-zinc-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Day
-          </button>
+        {/* Active Day Header */}
+        <div className="mt-5 flex items-center justify-between border-t border-white/15 pt-4">
+          <div className="text-sm font-bold text-white">
+            Day {selectedDay}
+            {activeDayDate && (
+              <span className="ml-2 font-normal text-white/65">
+                · {activeDayDate}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Add Activity Form */}
         <form
           onSubmit={handleAddActivity}
-          className="mt-4 flex flex-wrap gap-2"
+          className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap"
         >
-          <select
-            value={activityCategory}
-            onChange={(e) => setActivityCategory(e.target.value)}
-            className="rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-3 py-2 text-sm text-[#14291A] outline-none transition focus:border-[#4A7C59] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:focus:border-[#6BA377]"
-          >
-            <option value="sightseeing">Sightseeing</option>
-            <option value="food">Food</option>
-            <option value="transport">Transport</option>
-          </select>
-
           <input
             type="text"
             value={activityTitle}
             onChange={(e) => setActivityTitle(e.target.value)}
-            placeholder={`Add activity for Day ${selectedDay}...`}
-            className="min-w-[220px] flex-1 rounded-xl border border-[#D4DEC9] bg-[#F8FAF5] px-4 py-2 text-sm text-[#14291A] placeholder-[#6C826F] outline-none transition focus:border-[#4A7C59] focus:bg-white dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-[#6BA377] dark:focus:bg-zinc-800"
+            placeholder={`Add an activity for Day ${selectedDay}...`}
+            className="flex-1 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm text-white placeholder-white/50 outline-none transition focus:border-[#A8DF8E]/70 focus:bg-white/15"
           />
-
+          <select
+            value={activityCategory}
+            onChange={(e) => setActivityCategory(e.target.value)}
+            className="rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white outline-none transition focus:border-[#A8DF8E]/70"
+          >
+            <option value="sightseeing" className="bg-zinc-900 text-white">
+              Sightseeing
+            </option>
+            <option value="food" className="bg-zinc-900 text-white">
+              Food
+            </option>
+            <option value="transport" className="bg-zinc-900 text-white">
+              Transport
+            </option>
+          </select>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#264A32] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1C3825]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#A8DF8E] px-4 py-2 text-sm font-bold text-[#14291A] transition hover:bg-[#95d178]"
           >
             <Plus className="h-4 w-4" />
             Add
           </button>
         </form>
 
-        {/* Activities List with Mark Done Button */}
+        {/* Activities List */}
         <div className="mt-4 space-y-2">
           {activeDayData.activities.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[#DCE5D5] py-6 text-center text-xs text-[#6C826F] dark:border-white/10 dark:text-zinc-400">
-              No activities added for Day {selectedDay} yet.
-            </p>
+            <div className="rounded-2xl border border-dashed border-white/20 bg-white/5 p-6 text-center text-xs text-white/60">
+              No activities planned for Day {selectedDay} yet.
+            </div>
           ) : (
             activeDayData.activities.map((item) => {
-              const Meta = CATEGORY_META[item.category];
-              const Icon = Meta.icon;
-              const isDone = Boolean(item.completed);
+              const meta =
+                CATEGORY_META[item.category] || CATEGORY_META.sightseeing;
+              const Icon = meta.icon;
               return (
                 <div
                   key={item.id}
-                  className={`flex items-center justify-between rounded-xl border px-4 py-2.5 transition ${
-                    isDone
-                      ? "border-[#CFE0C5] bg-[#F1F7EC] dark:border-[#4A7C59]/40 dark:bg-[#264A32]/20"
-                      : "border-[#E4ECDE] bg-[#FAFBF7] dark:border-white/10 dark:bg-zinc-900"
-                  }`}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/10 px-4 py-3 transition hover:bg-white/15"
                 >
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActivity(selectedDay, item.id)}
-                      title={isDone ? "Mark as not done" : "Mark task done"}
-                      className="rounded-full text-[#4A7C59] transition hover:scale-110 dark:text-[#A8DF8E]"
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className="h-5 w-5" />
-                      ) : (
-                        <Circle className="h-5 w-5 text-[#9BB09D] dark:text-zinc-500" />
-                      )}
-                    </button>
-
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E9F2E1] text-[#264A32] dark:bg-[#264A32]/50 dark:text-[#A8DF8E]">
-                      <Icon className="h-4 w-4" />
-                    </span>
-
-                    <div>
-                      <div
-                        className={`text-sm font-semibold ${
-                          isDone
-                            ? "text-[#5D7360] line-through dark:text-zinc-400"
-                            : "text-[#14291A] dark:text-white"
-                        }`}
-                      >
-                        {item.title}
-                      </div>
-                      <div className="text-[11px] uppercase tracking-wider text-[#6C826F] dark:text-zinc-400">
-                        {Meta.label} {isDone ? "· Done" : ""}
-                      </div>
-                    </div>
-                  </div>
-
                   <button
                     type="button"
-                    onClick={() => handleRemoveActivity(selectedDay, item.id)}
-                    className="rounded-lg p-1.5 text-[#7C9180] transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                    title="Remove activity"
+                    onClick={() => handleToggleActivity(selectedDay, item.id)}
+                    className="flex flex-1 items-center gap-3 text-left"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    {item.completed ? (
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-[#A8DF8E]" />
+                    ) : (
+                      <Circle className="h-5 w-5 shrink-0 text-white/45" />
+                    )}
+                    <span
+                      className={`text-sm font-medium ${
+                        item.completed
+                          ? "text-white/50 line-through"
+                          : "text-white"
+                      }`}
+                    >
+                      {item.title}
+                    </span>
                   </button>
+
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#A8DF8E]">
+                      <Icon className="h-3 w-3" />
+                      {meta.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveActivity(selectedDay, item.id)}
+                      title="Delete activity"
+                      className="rounded-lg p-1.5 text-white/50 transition hover:bg-red-500/20 hover:text-red-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })

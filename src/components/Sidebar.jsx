@@ -1,8 +1,7 @@
-import React from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   Home,
   LayoutDashboard,
-  CloudSun,
   CalendarDays,
   Search,
   Settings,
@@ -13,14 +12,81 @@ import {
 const NAV_ITEMS = [
   { id: "home", label: "Home", icon: Home },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "weather", label: "Weather", icon: CloudSun },
   { id: "itinerary", label: "Planner", icon: CalendarDays },
   { id: "search", label: "Live Search", icon: Search },
 ];
 
 export const Sidebar = ({ activeView, onViewChange, isOpen, onToggle }) => {
+  const [showClouds, setShowClouds] = useState(false);
+  const switchTimerRef = useRef(null);
+  const endTimerRef = useRef(null);
+  const motionTargetRef = useRef(null);
+
+  const clearMotion = () => {
+    if (motionTargetRef.current) {
+      motionTargetRef.current.classList.remove("animate-screen-motion");
+      motionTargetRef.current = null;
+    }
+    setShowClouds(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(switchTimerRef.current);
+      clearTimeout(endTimerRef.current);
+      clearMotion();
+    };
+  }, []);
+
+  const handleTabClick = (id) => {
+    if (id === activeView || showClouds) return;
+
+    const motionTarget = document.querySelector("main") || document.body;
+    motionTargetRef.current = motionTarget;
+    motionTarget.classList.remove("animate-screen-motion");
+    void motionTarget.offsetWidth; // reset animation if clicked again
+    motionTarget.classList.add("animate-screen-motion");
+    setShowClouds(true);
+
+    // Switch tab right as the two cloud walls meet in the center
+    switchTimerRef.current = setTimeout(() => {
+      onViewChange(id);
+    }, 460);
+
+    // Clean up overlay and screen motion class once clouds part back out
+    endTimerRef.current = setTimeout(() => {
+      clearMotion();
+    }, 980);
+  };
+
   return (
     <>
+      {/* Dual Curtain Pure White Cloud Transition (->  <- then <-  ->) */}
+      {showClouds && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[100] overflow-hidden"
+        >
+          {/* Left Cloud Wall (-> then <-) */}
+          <div className="animate-cloud-curtain-left fixed inset-y-0 left-0 w-[62vw]">
+            <div className="absolute inset-0 bg-gradient-to-r from-white via-white to-white/80" />
+            <div className="absolute -right-24 -top-16 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -right-28 top-1/4 h-96 w-96 rounded-full bg-white blur-lg" />
+            <div className="absolute -right-20 top-1/2 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -right-24 -bottom-16 h-80 w-96 rounded-full bg-white blur-xl" />
+          </div>
+
+          {/* Right Cloud Wall (<- then ->) */}
+          <div className="animate-cloud-curtain-right fixed inset-y-0 right-0 w-[62vw]">
+            <div className="absolute inset-0 bg-gradient-to-l from-white via-white to-white/80" />
+            <div className="absolute -left-24 -top-16 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -left-28 top-1/4 h-96 w-96 rounded-full bg-white blur-lg" />
+            <div className="absolute -left-20 top-1/2 h-80 w-80 rounded-full bg-white blur-xl" />
+            <div className="absolute -left-24 -bottom-16 h-80 w-96 rounded-full bg-white blur-xl" />
+          </div>
+        </div>
+      )}
+
       {/* Expand button when sidebar is collapsed on desktop */}
       {!isOpen && (
         <button
@@ -61,7 +127,7 @@ export const Sidebar = ({ activeView, onViewChange, isOpen, onToggle }) => {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => onViewChange(id)}
+                  onClick={() => handleTabClick(id)}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
                     isActive
                       ? "bg-[#264A32] text-white shadow-xs dark:bg-[#4A7C59]"
@@ -80,7 +146,7 @@ export const Sidebar = ({ activeView, onViewChange, isOpen, onToggle }) => {
         <div className="border-t border-[#DCE5D5] pt-3 dark:border-white/10">
           <button
             type="button"
-            onClick={() => onViewChange("settings")}
+            onClick={() => handleTabClick("settings")}
             className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
               activeView === "settings"
                 ? "bg-[#264A32] text-white shadow-xs dark:bg-[#4A7C59]"
