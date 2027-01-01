@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Home, LayoutDashboard, CalendarDays, Search, Settings as SettingsIcon } from "lucide-react";
 import { Header } from "./components/PlanerBoard";
 import { Sidebar } from "./components/Sidebar";
 import { HomePage } from "./components/HomePage";
@@ -305,33 +306,11 @@ export default function App() {
           />
 
           <main
-            className={`w-full flex-1 bg-transparent p-5 transition-[margin] duration-300 ease-in-out md:p-8 ${
+            className={`w-full flex-1 bg-transparent p-4 pb-24 transition-[margin] duration-300 ease-in-out md:pb-8 md:p-8 ${
               sidebarOpen ? "md:ml-56" : "md:ml-0"
             }`}
           >
-            {/* Mobile View Tabs (Weather removed) */}
-            <div className="mb-5 flex gap-2 overflow-x-auto md:hidden">
-              {[
-                { id: "home", label: "Home" },
-                { id: "dashboard", label: "Dashboard" },
-                { id: "itinerary", label: "Planner" },
-                { id: "search", label: "Live Search" },
-                { id: "settings", label: "Settings" },
-              ].map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveView(id)}
-                  className={`flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                    activeView === id
-                      ? "bg-[#264A32] text-white shadow-xs"
-                      : "border border-[#DCE5D5] bg-white text-[#3C5844]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+
 
             {activeView === "dashboard" && (
               <Dashboard
@@ -365,6 +344,31 @@ export default function App() {
             )}
           </main>
         </div>
+
+        {/* Fixed Mobile Bottom Navigation Bar */}
+        <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden border-t border-white/15 bg-black/70 backdrop-blur-md">
+          {[
+            { id: "home",      label: "Home",      icon: Home },
+            { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+            { id: "itinerary", label: "Planner",   icon: CalendarDays },
+            { id: "search",    label: "Search",    icon: Search },
+            { id: "settings",  label: "Settings",  icon: SettingsIcon },
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveView(id)}
+              className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
+                activeView === id
+                  ? "text-[#A8DF8E]"
+                  : "text-white/50 hover:text-white/80"
+              }`}
+            >
+              <Icon className={`h-5 w-5 ${activeView === id ? "text-[#A8DF8E]" : ""}`} />
+              {label}
+            </button>
+          ))}
+        </nav>
 
         <AuthModal
           isOpen={authModalOpen}

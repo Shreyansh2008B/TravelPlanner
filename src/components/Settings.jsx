@@ -81,7 +81,7 @@ const Toggle = ({ checked, onChange }) => (
 
 // Row for a setting item
 const Row = ({ label, description, children }) => (
-  <div className="flex items-center justify-between gap-4">
+  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
     <div className="min-w-0">
       <p className="text-sm font-semibold text-[#14291A] dark:text-white">{label}</p>
       {description && <p className="mt-0.5 text-xs text-[#6C826F] dark:text-zinc-400">{description}</p>}
@@ -232,11 +232,11 @@ export const Settings = ({ user, isGuest, guestName, onSignOut, onOpenAuth }) =>
       {/* Appearance */}
       <Section title="Appearance" icon={Palette}>
         <Row label="Theme" description="Controls light / dark mode across the app">
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {[
-              { value: "light", icon: Sun,     label: "Light" },
-              { value: "dark",  icon: Moon,    label: "Dark"  },
-              { value: "system",icon: Monitor, label: "Auto"  },
+              { value: "light",  icon: Sun,     label: "Light" },
+              { value: "dark",   icon: Moon,    label: "Dark"  },
+              { value: "system", icon: Monitor, label: "Auto"  },
             ].map(({ value, icon: Icon, label }) => (
               <button
                 key={value}
@@ -256,7 +256,7 @@ export const Settings = ({ user, isGuest, guestName, onSignOut, onOpenAuth }) =>
         </Row>
 
         <Row label="Accent Color" description="Highlight color used across buttons and active states">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {ACCENT_COLORS.map((color) => (
               <button
                 key={color.value}
@@ -273,7 +273,7 @@ export const Settings = ({ user, isGuest, guestName, onSignOut, onOpenAuth }) =>
         </Row>
 
         <Row label="Font Size" description="Adjusts base text size">
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {FONT_SIZES.map((size) => (
               <button
                 key={size}
