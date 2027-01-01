@@ -28,10 +28,10 @@ export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
   const [isSearching, setIsSearching] = useState(false);
   const mapContainerRef = useRef(null);
 
-  // Live Geocoding API integration
+  // Live Geocoding API integration (using same logic as TripPlannerCard)
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (trimmed.length < 3) {
+    if (trimmed.length < 2) {
       setSuggestions([]);
       return;
     }
@@ -39,11 +39,20 @@ export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=5&language=en&format=json`
+        // Same logic as TripPlannerCard.searchLocationsFuzzy
+        const fallbackRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=8&language=en&format=json`
         );
-        const data = await res.json();
-        setSuggestions(data.results || []);
+        const data = await fallbackRes.json();
+        const results = (data.results || []).map((r) => ({
+          id: `om-${r.id}`,
+          name: r.name || "Unknown",
+          country: r.country || "",
+          latitude: r.latitude,
+          longitude: r.longitude,
+          timezone: r.timezone || "",
+        }));
+        setSuggestions(results);
       } catch {
         setSuggestions([]);
       } finally {
@@ -55,7 +64,7 @@ export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
 
   const handleSelectSuggestion = (loc) => {
     const newPlace = {
-      id: `om-${loc.id}`,
+      id: loc.id,
       name: loc.name,
       country: loc.country || "Unknown",
       lat: loc.latitude,
@@ -116,7 +125,7 @@ export const MapView = ({ savedTrips = [], onOpenTrip, onCreateTrip }) => {
             {suggestions.length > 0 && (
               <div className="absolute top-full left-0 right-0 mt-2 z-20 max-h-60 overflow-y-auto rounded-2xl border border-[#DCE5D5] bg-white shadow-xl dark:border-white/10 dark:bg-zinc-900">
                 {suggestions.map((s) => (
-                  <button key={s.id} onClick={() => handleSelectSuggestion(s)} className="w-full px-4 py-2.5 text-left text-sm hover:bg-[#E9F2E1] dark:hover:bg-zinc-800">
+                  <button key={s.id} onClick={() => handleSelectSuggestion(s)} className="w-full px-4 py-2.5 text-left text-sm hover:bg-[#E9F2E1] text-[#14291A] dark:text-white dark:hover:bg-zinc-800">
                     {s.name}, {s.country}
                   </button>
                 ))}
